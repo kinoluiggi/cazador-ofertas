@@ -125,7 +125,7 @@ input[type=checkbox]{accent-color:var(--accent);cursor:pointer}
 
 <!-- LAST.FM -->
 <div class="lfm-strip">
-  <span class="lfm-label">♫ Last.fm</span>
+  <span class="lfm-label">♫ Mis artistas</span>
   <span class="lfm-loading" id="lfmLoading">Cargando artistas...</span>
   <div class="lfm-artists" id="lfmArtists"></div>
 </div>
@@ -342,19 +342,41 @@ async function fetchAMZ(q) {
 }
 
 // ── LAST.FM ───────────────────────────────────────────────────
+// Lista fija de respaldo (por si el Worker no responde).
+// Edítala a mano para añadir o quitar artistas.
+const ARTISTAS_FIJOS = [
+  'The Beatles','Ramones','Caetano Veloso','David Bowie','Nina Simone',
+  'Morphine','The Doors','Miles Davis','The Rolling Stones','Rodriguez',
+  'Curumin','The Kinks','Baden Powell','Sam Cooke','The Clash',
+  'Los Enemigos','Jeremy Jay','The Frightnrs','Radiohead','Axel Krygier'
+];
+
+function pintarArtistas(artists) {
+  document.getElementById('lfmLoading').style.display = 'none';
+  document.getElementById('lfmArtists').innerHTML = artists.map(a =>
+    `<button class="lfm-artist" onclick="buscarArtista(this,'${a.replace(/'/g,"\\'")}')">${a}</button>`
+  ).join('');
+}
+
+// Tus artistas más escuchados vienen de tu propio Worker (historial guardado en D1).
+// Solo funciona desde https://kinoluiggi.github.io (CORS); en cualquier otro sitio usa la lista fija.
+const HISTORIAL_WORKER = 'https://bold-hall-faa1.kinoluiggi.workers.dev/';
+
 async function loadLastFmArtists() {
+  let artists = [];
   try {
-    const url = 'https://ws.audioscrobbler.com/2.0/?method=user.gettopartists&user=kinoluiggi&api_key=6b8d7a206bd7449cedb73dc6182d028e&format=json&limit=30';
-    const r = await fetch(url);
+    const ahora = Math.floor(Date.now() / 1000);
+    const u = new URL(HISTORIAL_WORKER);
+    u.searchParams.set('q', 'top');
+    u.searchParams.set('type', 'artists');
+    u.searchParams.set('from', 0);
+    u.searchParams.set('to', ahora + 86400);
+    u.searchParams.set('limit', 30);
+    const r = await fetch(u, { signal: AbortSignal.timeout(8000) });
     const d = await r.json();
-    const artists = (d.topartists?.artist || []).map(a => a.name);
-    document.getElementById('lfmLoading').style.display = 'none';
-    document.getElementById('lfmArtists').innerHTML = artists.map(a =>
-      `<button class="lfm-artist" onclick="buscarArtista(this,'${a.replace(/'/g,"\\'")}')">${a}</button>`
-    ).join('');
-  } catch(e) {
-    document.getElementById('lfmLoading').textContent = 'Error Last.fm';
-  }
+    if (Array.isArray(d)) artists = d.map(a => a.artist).filter(Boolean);
+  } catch(e) {}
+  pintarArtistas(artists.length ? artists : ARTISTAS_FIJOS);
 }
 
 async function buscarArtista(el, artist) {
