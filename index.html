@@ -95,6 +95,16 @@ input[type=checkbox]{accent-color:var(--accent);cursor:pointer}
 .chip:hover{border-color:var(--accent);color:var(--accent)}
 .chip.on{background:var(--accent);color:#0e0e0e;border-color:var(--accent)}
 
+/* OFERTAS AMAZON */
+.ofertas-row{display:flex;gap:.5rem;flex-wrap:wrap;padding:.6rem 1.5rem;border-bottom:1px solid var(--border);background:#120c00;align-items:center}
+.ofertas-label{font-size:11px;color:var(--amz);letter-spacing:.06em;text-transform:uppercase;margin-right:.25rem;white-space:nowrap;font-weight:500}
+.ofertas-row select{font-size:12px}
+.obtn{background:#1a1000;border:1px solid #3a2200;color:#e8a040;border-radius:4px;padding:.3rem .8rem;font-size:11px;cursor:pointer;transition:all .15s;white-space:nowrap}
+.obtn:hover{border-color:var(--amz);color:var(--amz)}
+.obtn.active{background:var(--amz);color:#0e0e0e;border-color:var(--amz)}
+.badge-disc{font-size:10px;font-weight:500;padding:.12rem .45rem;border-radius:3px;background:#d51007;color:#fff;white-space:nowrap}
+.card-orig{font-size:11px;color:var(--muted);text-decoration:line-through;margin-left:.35rem}
+
 /* ENVIO GRATIS BADGE */
 .card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:.3rem;flex-wrap:wrap}
 .badge-free{font-size:10px;padding:.12rem .45rem;border-radius:3px;background:#0a1a0a;color:#5db85d;border:1px solid #1a3a1a;white-space:nowrap}
@@ -129,6 +139,7 @@ input[type=checkbox]{accent-color:var(--accent);cursor:pointer}
     <option value="price_asc">Precio ↑</option>
     <option value="price_desc">Precio ↓</option>
     <option value="title_asc">Título A–Z</option>
+    <option value="disc_desc">Mayor descuento</option>
   </select>
   <button class="sec active" id="btnML" onclick="toggleSrc('ml')">ML</button>
   <button class="sec active" id="btnAMZ" onclick="toggleSrc('amz')">Amazon</button>
@@ -141,6 +152,20 @@ input[type=checkbox]{accent-color:var(--accent);cursor:pointer}
   <span class="tag" data-fmt="4k" onclick="setFmt(this,'4k')">4K UHD</span>
   <span class="tag" data-fmt="dvd" onclick="setFmt(this,'dvd')">DVD</span>
   <span class="tag" data-fmt="cd" onclick="setFmt(this,'cd')">CD</span>
+</div>
+
+<div class="ofertas-row">
+  <span class="ofertas-label">🔥 Ofertas Amazon</span>
+  <select id="dealType">
+    <option value="23565477011">Ofertas tipo 1</option>
+    <option value="23565478011">Ofertas tipo 2</option>
+  </select>
+  <button class="obtn" onclick="cargarOfertas(this,'blu ray')">🎬 Blu-ray</button>
+  <button class="obtn" onclick="cargarOfertas(this,'vinilo LP')">🎵 Vinilos</button>
+  <button class="obtn" onclick="cargarOfertas(this,'4k uhd')">✦ 4K UHD</button>
+  <button class="obtn" onclick="cargarOfertas(this,'dvd')">📀 DVD</button>
+  <button class="obtn" onclick="cargarOfertas(this,'cd musica')">💿 CD</button>
+  <button class="obtn" onclick="cargarEnlace3(this)">📂 Tu enlace 3</button>
 </div>
 
 <div class="filter-row">
@@ -169,7 +194,7 @@ input[type=checkbox]{accent-color:var(--accent);cursor:pointer}
 <footer>
   Datos: <a href="https://developers.mercadolibre.com.mx" target="_blank">Mercado Libre API</a> (oficial) ·
   Amazon MX vía proxy público · Solo para uso personal ·
-  <a href="https://github.com" target="_blank">GitHub</a>
+  <a href="https://github.com/kinoluiggi/cazador-ofertas" target="_blank">GitHub</a>
 </footer>
 
 <script>
@@ -339,10 +364,15 @@ async function buscarArtista(el, artist) {
   document.getElementById('errBar').classList.remove('show');
   setLoading(true);
   allItems = [];
+
+  // Buscar sin sufijo de formato para que Amazon encuentre cualquier producto del artista
+  const fmtGuardado = activeFmt;
+  activeFmt = 'all';
   const ps = [];
   if (showML)  ps.push(fetchML(artist).then(r  => { allItems = [...allItems, ...r]; }).catch(() => {}));
   if (showAMZ) ps.push(fetchAMZ(artist).then(r => { allItems = [...allItems, ...r]; }).catch(() => {}));
   await Promise.all(ps);
+  activeFmt = fmtGuardado;
   renderGrid();
 }
 
@@ -359,6 +389,69 @@ function syncChips() {
     const cv = parseInt(c.textContent.replace(/[^0-9]/g,'')) || 0;
     c.classList.toggle('on', cv === v && v > 0);
   });
+}
+
+// ── OFERTAS AMAZON (URLs cortas: solo k y rh, sin parámetros de rastreo) ──
+async function fetchAMZurl(amzUrl) {
+  const r = await fetch(PROXY + encodeURIComponent(amzUrl), { signal: AbortSignal.timeout(9000) });
+  const html = await r.text();
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const items = [];
+  doc.querySelectorAll('[data-component-type="s-search-result"]').forEach(c => {
+    try {
+      const asin = c.getAttribute('data-asin'); if (!asin) return;
+      const titleEl = c.querySelector('h2 a span') || c.querySelector('[data-cy="title-recipe"] span');
+      const title = titleEl ? titleEl.textContent.trim() : ''; if (!title) return;
+      const pw = c.querySelector('.a-price:not(.a-text-price) .a-price-whole') || c.querySelector('.a-price-whole');
+      const pf = c.querySelector('.a-price:not(.a-text-price) .a-price-fraction') || c.querySelector('.a-price-fraction');
+      const price = pw ? parseFloat(pw.textContent.replace(/[^0-9]/g,'') + '.' + (pf ? pf.textContent.replace(/[^0-9]/g,'') : '00')) : null;
+      // precio anterior (tachado)
+      let orig = null;
+      const oe = c.querySelector('.a-price.a-text-price .a-offscreen');
+      if (oe) {
+        const o = parseFloat(oe.textContent.replace(/[^0-9.]/g,''));
+        if (o > 0) orig = o;
+      }
+      const disc = (orig && price && orig > price) ? Math.round((1 - price/orig) * 100) : 0;
+      const img = c.querySelector('img.s-image')?.getAttribute('src') || null;
+      const href = c.querySelector('h2 a')?.getAttribute('href');
+      const url = href ? 'https://www.amazon.com.mx' + href : 'https://www.amazon.com.mx/dp/' + asin;
+      items.push({ id:'amz_'+asin, src:'amz', title, price, orig, disc, currency:'MXN',
+        condition:'new', fmt: detectFmt(title)||'—',
+        freeShipping: c.textContent.toLowerCase().includes('gratis'), img, url });
+    } catch(e) {}
+  });
+  return items;
+}
+
+async function mostrarOfertas(btn, amzUrl) {
+  document.querySelectorAll('.obtn,.lfm-artist').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  // las ofertas se muestran sin filtro de formato (el formato ya va en la búsqueda)
+  activeFmt = 'all';
+  document.querySelectorAll('.tag').forEach(t => t.classList.toggle('on', t.dataset.fmt === 'all'));
+  document.getElementById('errBar').classList.remove('show');
+  setLoading(true);
+  allItems = [];
+  try {
+    allItems = await fetchAMZurl(amzUrl);
+  } catch(e) {
+    showErr('Amazon no respondió (proxy). Prueba otra vez en un momento.');
+  }
+  document.getElementById('sortSel').value = 'disc_desc';
+  renderGrid();
+}
+
+function cargarOfertas(btn, term) {
+  const deal = document.getElementById('dealType').value;
+  const amzUrl = 'https://www.amazon.com.mx/s?k=' + encodeURIComponent(term).replace(/%20/g,'+')
+               + '&rh=' + encodeURIComponent('p_n_deal_type:' + deal);
+  return mostrarOfertas(btn, amzUrl);
+}
+
+function cargarEnlace3(btn) {
+  const amzUrl = 'https://www.amazon.com.mx/s?rh=' + encodeURIComponent('n:9482630011,p_n_binding_browse-bin:10134788011');
+  return mostrarOfertas(btn, amzUrl);
 }
 
 async function buscar() {
@@ -393,6 +486,7 @@ function renderGrid() {
   if (sort === 'price_asc')  items.sort((a,b) => (a.price||99999) - (b.price||99999));
   if (sort === 'price_desc') items.sort((a,b) => (b.price||0)     - (a.price||0));
   if (sort === 'title_asc')  items.sort((a,b) => a.title.localeCompare(b.title,'es'));
+  if (sort === 'disc_desc')  items.sort((a,b) => (b.disc||0) - (a.disc||0) || (a.price||99999) - (b.price||99999));
 
   const mlN  = items.filter(i => i.src === 'ml').length;
   const amzN = items.filter(i => i.src === 'amz').length;
@@ -414,6 +508,7 @@ function renderGrid() {
         <span class="card-src ${i.src === 'ml' ? 'src-ml' : 'src-amz'}">
           ${i.src === 'ml' ? 'Mercado Libre' : 'Amazon MX'}
         </span>
+        ${i.disc ? `<span class="badge-disc">-${i.disc}%</span>` : ''}
         ${i.freeShipping ? '<span class="badge-free">envío gratis</span>' : ''}
       </div>
       ${i.img
@@ -423,7 +518,7 @@ function renderGrid() {
       <span class="card-fmt">${i.fmt}</span>
       <span class="card-price">${i.price
         ? '$' + i.price.toLocaleString('es-MX', {minimumFractionDigits:0, maximumFractionDigits:0})
-        : '—'}</span>
+        : '—'}</span>${i.orig ? `<span class="card-orig">$${i.orig.toLocaleString('es-MX',{maximumFractionDigits:0})}</span>` : ''}
       <span class="card-cond ${i.condition === 'new' ? 'cond-new' : 'cond-used'}">
         ${i.condition === 'new' ? 'Nuevo' : 'Usado'}
       </span>
